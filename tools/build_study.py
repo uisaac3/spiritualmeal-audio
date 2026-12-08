@@ -348,7 +348,12 @@ def main():
     # catalog: merge this pack in (keep the other packs)
     cat_path = os.path.join(a.out, "catalog.json")
     cat = load_catalog(cat_path)
-    cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") != a.pack]
+    cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") not in (a.pack, "demo")]
+    demo_dir = os.path.join(a.out, "demo")          # the old test pack is removed on every build
+    if os.path.isdir(demo_dir):
+        import shutil
+        shutil.rmtree(demo_dir)
+        print("removed the old test pack (demo)")
     have_books = len([n for n in os.listdir(out_dir) if n.endswith(".json")])
     per_book_kb = int(total_bytes / 1024 / max(1, have_books)) if have_books else 0
     cat["packs"].append({
