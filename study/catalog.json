@@ -1,5 +1,21 @@
 {
-  "packs": [
-    {"id": "demo", "title": "Sample cross-references (test only)", "kind": "xref", "desc": "Three verses, to test that downloads work: John 3:16, Romans 6:3-4. Delete this pack when the real ones are published.", "license": "Written for The Spiritual Meal", "kb": 1}
-  ]
+ "packs": [
+  {
+   "id": "demo",
+   "title": "Sample cross-references (test only)",
+   "kind": "xref",
+   "desc": "Three verses, to test that downloads work: John 3:16, Romans 6:3-4. Delete this pack when the real ones are published.",
+   "license": "Written for The Spiritual Meal",
+   "kb": 1
+  },
+  {
+   "id": "matthew-henry",
+   "title": "Matthew Henry's Commentary",
+   "desc": "A full verse-by-verse commentary (1706–1721), classic and public domain. Loved by pastors and teachers.",
+   "kind": "comm",
+   "license": "Public domain (Matthew Henry, 1706–1721). Text via the Free Use Bible API.",
+   "source": "bible.helloao.org",
+   "kb": 471
+  }
+ ]
 }
