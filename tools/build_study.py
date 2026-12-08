@@ -35,21 +35,26 @@ PACKS = {
 }
 
 
-def get_json(url, tries=4):
+FAILED = []   # chapters that could not be fetched (reported at the end, never fatal)
+
+
+def get_json(url, tries=6):
+    """Returns the parsed JSON, None when the chapter is not published (404), or FAILED on repeated errors."""
     last = None
     for n in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "TheSpiritualMealStudyBuilder/1.0"})
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None          # not published for this chapter
-            last = e
-        except Exception as e:      # network hiccup: wait and retry
-            last = e
-        time.sleep(2 + 3 * n)
-    raise RuntimeError("could not fetch %s: %s" % (url, last))
+            last = "HTTP %d" % e.code
+        except Exception as e:      # timeout, reset, bad JSON: wait longer each time
+            last = repr(e)[:120]
+        time.sleep(min(60, 5 + 8 * n))
+    print("  giving up on %s (%s)" % (url, last), flush=True)
+    return FAILED
 
 
 def verse_key(num):
@@ -301,34 +306,44 @@ def main():
     total_bytes = 0
     missing = []
     for b in books:
+        path = os.path.join(out_dir, "%d.json" % b)
         book = {}
+        if os.path.exists(path):          # resume: keep what an earlier run already saved
+            with open(path, encoding="utf-8") as f:
+                book = json.load(f)
+        changed = False
         for c in range(1, CHAPTERS[b] + 1):
             if a.only_chapter and c != a.only_chapter:
                 continue
+            if str(c) in book:
+                continue
             data = get_json("%sc/%s/%s/%d.json" % (API, cid, CODES[b], c))
             time.sleep(a.pause)
+            if data is FAILED:
+                FAILED.append("%s %d" % (CODES[b], c))
+                continue
             if data is None:
                 missing.append("%s %d" % (CODES[b], c))
                 continue
             notes = extract_comment(data)
             if notes:
                 book[str(c)] = notes          # chapters are keyed by their real number (John 3 -> "3")
+                changed = True
         if not book:
             continue
-        path = os.path.join(out_dir, "%d.json" % b)
-        if a.only_book is not None and a.only_chapter is not None and os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                old = json.load(f)
-            old.update(book)
-            book = old
-        blob = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(blob)
-        total_bytes += len(blob.encode("utf-8"))
-        print("book %2d %-16s %d chapters, %d KB" % (b, CODES[b], len(book), len(blob) // 1024), flush=True)
+        if changed or not os.path.exists(path):
+            blob = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(blob)
+        size = os.path.getsize(path)
+        total_bytes += size
+        print("book %2d %-16s %d chapters, %d KB" % (b, CODES[b], len(book), size // 1024), flush=True)
 
     if missing:
-        print("not published for: %s" % ", ".join(missing[:40]) + (" ..." if len(missing) > 40 else ""))
+        print("not published (404) for: %s" % ", ".join(missing[:40]) + (" ..." if len(missing) > 40 else ""))
+    if FAILED:
+        print("WARNING: %d chapters could not be fetched and were skipped: %s" % (len(FAILED), ", ".join(FAILED[:60])))
+        print("Run the workflow again: it resumes and fills in only what is missing.")
 
     # catalog: merge this pack in (keep the other packs)
     cat_path = os.path.join(a.out, "catalog.json")
