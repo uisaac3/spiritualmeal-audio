@@ -13,7 +13,7 @@ Output (read by StudyStore.java):
     study/<pack>/<book 0-65>.json      {"<chapter>": {"0": intro, "<verse or a-b>": "note"}}
 Book numbers follow the app order: 0 = Genesis ... 65 = Revelation.
 """
-import argparse, json, os, sys, time, urllib.request, urllib.error
+import argparse, json, os, re, sys, time, urllib.request, urllib.error
 
 API = "https://bible.helloao.org/api/"
 # Standard 3-letter book codes used by the API, in app order (Genesis = 0 ... Revelation = 65)
@@ -144,9 +144,137 @@ def load_catalog(path):
     return {"packs": []}
 
 
+# ---------------------------------------------------------------- cross-references (OpenBible.info, CC BY 4.0)
+BOOK_NAMES = ["Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth", "1 Samuel", "2 Samuel", "1 Kings", "2 Kings", "1 Chronicles", "2 Chronicles", "Ezra", "Nehemiah", "Esther", "Job", "Psalms", "Proverbs", "Ecclesiastes", "Song of Solomon", "Isaiah", "Jeremiah", "Lamentations", "Ezekiel", "Daniel", "Hosea", "Joel", "Amos", "Obadiah", "Jonah", "Micah", "Nahum", "Habakkuk", "Zephaniah", "Haggai", "Zechariah", "Malachi", "Matthew", "Mark", "Luke", "John", "Acts", "Romans", "1 Corinthians", "2 Corinthians", "Galatians", "Ephesians", "Philippians", "Colossians", "1 Thessalonians", "2 Thessalonians", "1 Timothy", "2 Timothy", "Titus", "Philemon", "Hebrews", "James", "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude", "Revelation"]
+OSIS = ["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam", "1Kgs", "2Kgs", "1Chr", "2Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song", "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos", "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal", "Matt", "Mark", "Luke", "John", "Acts", "Rom", "1Cor", "2Cor", "Gal", "Eph", "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm", "Heb", "Jas", "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev"]
+XREF_ZIP = "https://a.openbible.info/data/cross-references.zip"
+XREF_PACK = {
+    "id": "openbible-xref",
+    "title": "Cross-references (OpenBible.info)",
+    "desc": "About 340,000 links between related verses, ranked by how often scholars linked them. Tap a verse, then Cross-refs.",
+    "kind": "xref",
+    "license": "CC BY 4.0. Cross-references from OpenBible.info (openbible.info/labs/cross-references).",
+}
+TOKEN = re.compile(r"^([1-3]?[A-Za-z]+)\.(\d+)\.(\d+)$")
+
+
+def parse_side(text):
+    """'Gen.1.1' -> (book, ch, v1, v2); 'Gen.1.1-Gen.1.3' or 'Gen.1.1-3' -> v2 = 3. None if unreadable."""
+    parts = text.strip().split("-")
+    m = TOKEN.match(parts[0].strip())
+    if not m:
+        return None
+    v2 = int(m.group(3))
+    if len(parts) > 1:
+        last = parts[-1].strip()
+        m2 = TOKEN.match(last)
+        if m2:
+            v2 = int(m2.group(3))
+        elif last.isdigit():
+            v2 = int(last)
+    return m.group(1), int(m.group(2)), int(m.group(3)), v2
+
+
+def ref_text(b, ch, v1, v2):
+    return "%s %d:%d" % (BOOK_NAMES[b], ch, v1) + ("-%d" % v2 if v2 > v1 else "")
+
+
+def build_xref(out_root, pause_free=True):
+    import io, zipfile
+    print("downloading %s" % XREF_ZIP, flush=True)
+    raw = get_bytes(XREF_ZIP)
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    member = [n for n in z.namelist() if n.endswith("cross_references.txt")]
+    if not member:
+        sys.exit("cross_references.txt not found in the zip: %s" % z.namelist())
+    lines = z.read(member[0]).decode("utf-8", errors="replace").splitlines()
+    code = {c.lower(): i for i, c in enumerate(OSIS)}
+    # per book -> chapter -> verse -> list of (votes, text)
+    table = [dict() for _ in range(66)]
+    read = bad = 0
+    for ln in lines:
+        cols = ln.split("\t")
+        if len(cols) < 2 or cols[0].startswith("From"):
+            continue
+        a, b2 = parse_side(cols[0]), parse_side(cols[1])
+        if not a or not b2:
+            bad += 1
+            continue
+        try:
+            votes = int(cols[2]) if len(cols) > 2 and cols[2].strip().lstrip("-").isdigit() else 0
+        except ValueError:
+            votes = 0
+        ia, ib = code.get(a[0].lower()), code.get(b2[0].lower())
+        if ia is None or ib is None:
+            bad += 1
+            continue
+        read += 1
+        # store both directions: each verse of the first passage lists the second, and the reverse
+        for (src, dst) in ((a, b2), (b2, a)):
+            sb, sc, sv1, sv2 = src
+            db, dc, dv1, dv2 = dst
+            sbi = code[sb.lower()]
+            dtext = ref_text(code[db.lower()], dc, dv1, dv2)
+            for v in range(sv1, min(sv2, sv1 + 30) + 1):
+                table[sbi].setdefault(sc, {}).setdefault(v, []).append((votes, dtext))
+    if read < 10000:
+        sys.exit("only %d links could be read (%d unreadable). The file layout may have changed; check the first lines." % (read, bad))
+    print("read %d links (%d lines skipped)" % (read, bad), flush=True)
+    out_dir = os.path.join(out_root, "openbible-xref")
+    os.makedirs(out_dir, exist_ok=True)
+    total = 0
+    for b in range(66):
+        book = {}
+        for ch, verses in table[b].items():
+            row = {}
+            for v, items in verses.items():
+                items.sort(key=lambda t: -t[0])
+                seen, refs = set(), []
+                for _, t in items:
+                    if t not in seen:
+                        seen.add(t)
+                        refs.append(t)
+                    if len(refs) >= 15:
+                        break
+                row[str(v)] = refs
+            book[str(ch)] = row
+        blob = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+        with open(os.path.join(out_dir, "%d.json" % b), "w", encoding="utf-8") as f:
+            f.write(blob)
+        total += len(blob.encode("utf-8"))
+    cat_path = os.path.join(out_root, "catalog.json")
+    cat = load_catalog(cat_path)
+    cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") not in ("openbible-xref", "demo")]
+    cat["packs"].append({
+        "id": XREF_PACK["id"], "title": XREF_PACK["title"], "desc": XREF_PACK["desc"], "kind": "xref",
+        "license": XREF_PACK["license"], "source": "openbible.info", "kb": int(total / 1024 / 66),
+    })
+    with open(cat_path, "w", encoding="utf-8") as f:
+        json.dump(cat, f, ensure_ascii=False, indent=1)
+    demo = os.path.join(out_root, "demo")
+    if os.path.isdir(demo):
+        import shutil
+        shutil.rmtree(demo)
+    print("done: cross-references written (%d KB)" % (total // 1024), flush=True)
+
+
+def get_bytes(url, tries=4):
+    last = None
+    for n in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "TheSpiritualMealStudyBuilder/1.0"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except Exception as e:
+            last = e
+            time.sleep(3 + 3 * n)
+    raise RuntimeError("could not download %s: %s" % (url, last))
+
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pack", required=True, choices=sorted(PACKS))
+    ap.add_argument("--pack", required=True, choices=sorted(PACKS) + ["openbible-xref"])
     ap.add_argument("--out", default="study")
     ap.add_argument("--only-book", type=int, default=None, help="book number 0-65 (testing)")
     ap.add_argument("--only-chapter", type=int, default=None, help="chapter number, 1-based (testing)")
@@ -154,6 +282,9 @@ def main():
     ap.add_argument("--pause", type=float, default=0.25, help="seconds between requests (be polite)")
     a = ap.parse_args()
 
+    if a.pack == "openbible-xref":
+        build_xref(a.out)
+        return
     info = PACKS[a.pack]
     cid = info["commentary_id"]
 
