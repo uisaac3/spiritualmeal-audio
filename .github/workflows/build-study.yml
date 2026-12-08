@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       pack:
-        description: "Pack to build (matthew-henry, ...)"
+        description: "Pack to build"
         required: true
         default: matthew-henry
         type: choice
-        options: [matthew-henry]
+        options: [matthew-henry, openbible-xref]
 
 permissions:
   contents: write
