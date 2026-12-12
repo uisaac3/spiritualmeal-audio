@@ -8,7 +8,7 @@ on:
         required: true
         default: matthew-henry
         type: choice
-        options: [matthew-henry, openbible-xref]
+        options: [matthew-henry, jfb, openbible-xref]
 
 permissions:
   contents: write
