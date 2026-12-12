@@ -32,9 +32,17 @@ PACKS = {
         "license": "Public domain (Matthew Henry, 1706–1721). Text via the Free Use Bible API.",
         "commentary_id": "matthew-henry",
     },
+    "jfb": {
+        "title": "Jamieson, Fausset & Brown Commentary",
+        "desc": "A complete verse-by-verse commentary on the whole Bible (1871), a classic for pastors, teachers and students.",
+        "kind": "comm",
+        "license": "Public domain (Jamieson, Fausset & Brown, 1871). Text via the Free Use Bible API.",
+        "commentary_id": "jamieson-fausset-brown",
+    },
 }
 
 
+FORMAT = 2      # bump when the file layout changes: old book files are rebuilt
 FAILED = []   # chapters that could not be fetched (reported at the end, never fatal)
 
 
@@ -91,14 +99,27 @@ def text_of(node, out):
 
 
 def extract_comment(chapter_json):
-    """Turns one commentary chapter into {key: text}. '0' is the chapter introduction."""
-    blocks = {"0": []}
-    current = ["0"]
+    """Turns one commentary chapter into {key: text}.
+
+    The source gives one block per run of verses, keyed by its FIRST verse; the block
+    covers the verses up to the next block (the last one runs to the end of the chapter). So each block becomes a range key "a-b"
+    (the app looks up the narrowest range that contains the verse). '0' is the chapter intro.
+    """
+    root = chapter_json.get("chapter", chapter_json)
+    blocks = {}            # first verse -> list of text parts
+    intro = []
+    current = [None]       # None = not inside a verse block yet
+
+    def add(text):
+        if current[0] is None:
+            intro.append(text)
+        else:
+            blocks[current[0]].append(text)
 
     def walk(node):
         if isinstance(node, str):
             if node.strip():
-                blocks[current[0]].append(node)
+                add(node)
             return
         if isinstance(node, list):
             for x in node:
@@ -109,30 +130,39 @@ def extract_comment(chapter_json):
         if node.get("type") == "verse":
             key = verse_key(node.get("number"))
             if key is not None:
-                current[0] = key
-                blocks.setdefault(key, [])
+                start = int(key.split("-")[0])
+                current[0] = start
+                blocks.setdefault(start, [])
                 parts = []
                 text_of(node.get("content", node.get("text", "")), parts)
-                blocks[key].extend(parts)
-                # nested items (sub-paragraphs) can carry more text for the same verse
+                blocks[start].extend(parts)
                 for k in ("items", "children"):
                     if k in node:
                         walk(node[k])
                 return
         if "text" in node and isinstance(node["text"], str) and node.get("type") not in ("verse",):
-            blocks[current[0]].append(node["text"])
+            add(node["text"])
         for k in ("content", "items", "children", "chapter"):
             if k in node:
                 walk(node[k])
 
-    root = chapter_json.get("chapter", chapter_json)
     walk(root)
+
+    def clean(parts):
+        return " ".join(" ".join(p.split()) for p in parts if p and p.strip()).strip()
+
     out = {}
-    for k, parts in blocks.items():
-        txt = " ".join(p.strip() for p in parts if p and p.strip())
-        txt = " ".join(txt.split())
-        if txt:
-            out[k] = txt
+    if root.get("introduction") or intro:
+        intro_text = clean([root.get("introduction", "")] + intro)
+        if intro_text:
+            out["0"] = intro_text
+    starts = sorted(k for k in blocks if clean(blocks[k]))
+    # the last block runs to the end of the chapter; its real length is not in the source
+    # (numberOfVerses there counts blocks, not verses), so it is left open-ended
+    for i, a in enumerate(starts):
+        b = starts[i + 1] - 1 if i + 1 < len(starts) else 999
+        b = max(b, a)
+        out[str(a) if b == a else "%d-%d" % (a, b)] = clean(blocks[a])
     return out
 
 
@@ -311,6 +341,8 @@ def main():
         if os.path.exists(path):          # resume: keep what an earlier run already saved
             with open(path, encoding="utf-8") as f:
                 book = json.load(f)
+            if book.get("_format") != FORMAT:   # saved by an older builder: rebuild this book
+                book = {}
         changed = False
         for c in range(1, CHAPTERS[b] + 1):
             if a.only_chapter and c != a.only_chapter:
@@ -329,8 +361,9 @@ def main():
             if notes:
                 book[str(c)] = notes          # chapters are keyed by their real number (John 3 -> "3")
                 changed = True
-        if not book:
+        if not any(k.isdigit() for k in book) and not changed:
             continue
+        book["_format"] = FORMAT
         if changed or not os.path.exists(path):
             blob = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
             with open(path, "w", encoding="utf-8") as f:
