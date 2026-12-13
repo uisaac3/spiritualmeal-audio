@@ -1,0 +1,13 @@
+{
+ "packs": [
+  {
+   "id": "schultz-commentary",
+   "title": "Bible Commentary by Rev. John Schultz",
+   "desc": "Verse-section commentary by Rev. John Schultz on Acts and the New Testament letters (13 books so far).",
+   "kind": "comm",
+   "license": "Commentary by Rev. John Schultz, used with the permission of his family (Mitch Schultz), December 2026. © John Schultz / Bible-Commentaries.com.",
+   "source": "Bible-Commentaries.com (Rev. John Schultz)",
+   "kb": 357
+  }
+ ]
+}
