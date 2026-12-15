@@ -17,6 +17,15 @@
    "license": "Commentary by Rev. John Schultz, used with the permission of his family (Mitch Schultz), December 2026. © John Schultz / Bible-Commentaries.com.",
    "source": "Bible-Commentaries.com (Rev. John Schultz)",
    "kb": 357
+  },
+  {
+   "id": "jfb",
+   "title": "Jamieson, Fausset & Brown Commentary",
+   "desc": "A complete verse-by-verse commentary on the whole Bible (1871), a classic for pastors, teachers and students.",
+   "kind": "comm",
+   "license": "Public domain (Jamieson, Fausset & Brown, 1871). Text via the Free Use Bible API.",
+   "source": "bible.helloao.org",
+   "kb": 153
   }
  ]
 }
