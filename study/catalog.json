@@ -26,6 +26,15 @@
    "license": "Public domain (Matthew Henry, 1706–1721). Text via the Free Use Bible API.",
    "source": "bible.helloao.org",
    "kb": 489
+  },
+  {
+   "id": "openbible-xref",
+   "title": "Cross-references (OpenBible.info)",
+   "desc": "About 340,000 links between related verses, ranked by how often scholars linked them. Tap a verse, then Cross-refs.",
+   "kind": "xref",
+   "license": "CC BY 4.0. Cross-references from OpenBible.info (openbible.info/labs/cross-references).",
+   "source": "openbible.info",
+   "kb": 99
   }
  ]
 }
