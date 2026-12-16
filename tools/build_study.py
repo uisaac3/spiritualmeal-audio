@@ -307,9 +307,115 @@ def get_bytes(url, tries=4):
 
 
 
+# ---------------------------------------------------------------- Strong's dictionary and Hebrew word by word
+# Open Scriptures: Strong's dictionaries (CC BY-SA, derived from Strong's 1894) and the Hebrew Bible
+# (WLC with morphology, CC BY 4.0). The Greek New Testament word-by-word data is not built yet.
+HEB_DICT_URL = "https://raw.githubusercontent.com/openscriptures/strongs/master/hebrew/strongs-hebrew-dictionary.js"
+GRK_DICT_URL = "https://raw.githubusercontent.com/openscriptures/strongs/master/greek/strongs-greek-dictionary.js"
+MORPH_URL = "https://raw.githubusercontent.com/openscriptures/morphhb/master/wlc/%s.xml"
+OSHB_FILES = ["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam", "1Kgs", "2Kgs", "1Chr", "2Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song", "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos", "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal"]
+DICT_ENTRY = re.compile(r'"([HG]\d+)":\{')
+# a verse start, or a word:  <w lemma=".." morph=".." id="..">text</w>
+MORPH_TOKEN = re.compile(r'<verse osisID="[^"]*?\.(\d+)\.(\d+)"|<w ([^>]*)>(.*?)</w>', re.S)
+LEMMA = re.compile(r'lemma="([^"]*)"')
+
+
+def parse_dictionary(text):
+    """Reads every "H123":{...} entry of a Strong's dictionary .js file. Returns {"H123": {...}}."""
+    dec = json.JSONDecoder()
+    out = {}
+    for m in DICT_ENTRY.finditer(text):
+        try:
+            obj, _ = dec.raw_decode(text, m.end() - 1)
+        except ValueError:
+            continue
+        out[m.group(1)] = obj
+    return out
+
+
+def definition(v):
+    s, k = v.get("strongs_def", "") or "", v.get("kjv_def", "") or ""
+    return (s + (" KJV: " + k if k else "")).strip()
+
+
+def strongs_from_lemma(lemma, prefix="H"):
+    """'b/7225' -> 'H7225', '1254 a' -> 'H1254', '1008+' -> 'H1008'. '' if there is no number."""
+    m = re.search(r"\d+", lemma.split("/")[-1])
+    return prefix + m.group(0) if m else ""
+
+
+def parse_morph(xml, dictionary):
+    """One OSHB book -> {chapter: {verse: [[original, transliteration, meaning, Strong's], ...]}}."""
+    book = {}
+    ch = vs = None
+    words = 0
+    for m in MORPH_TOKEN.finditer(xml):
+        if m.group(1) is not None:
+            ch, vs = m.group(1), m.group(2)
+            book.setdefault(ch, {}).setdefault(vs, [])
+            continue
+        if ch is None:
+            continue
+        attrs = LEMMA.search(m.group(3))
+        orig = re.sub(r"<[^>]+>", "", m.group(4)).replace("/", "").strip()
+        num = strongs_from_lemma(attrs.group(1)) if attrs else ""
+        e = dictionary.get(num, {})
+        meaning = (e.get("kjv_def") or e.get("strongs_def") or "").strip()
+        book[ch][vs].append([orig, e.get("xlit", ""), meaning, num])
+        words += 1
+    return book, words
+
+
+def write_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    blob = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(blob)
+    return len(blob.encode("utf-8"))
+
+
+def build_strongs(out_root):
+    print("downloading the Strong's dictionaries", flush=True)
+    heb = parse_dictionary(get_bytes(HEB_DICT_URL).decode("utf-8", errors="replace"))
+    grk = parse_dictionary(get_bytes(GRK_DICT_URL).decode("utf-8", errors="replace"))
+    if len(heb) < 8000:
+        sys.exit("Hebrew dictionary: only %d entries read. The file layout may have changed." % len(heb))
+    if len(grk) < 5000:
+        sys.exit("Greek dictionary: only %d entries read. The file layout may have changed." % len(grk))
+    total = 0
+    for prefix, d in (("H", heb), ("G", grk)):
+        lex = {k: {"w": v.get("lemma", ""), "t": v.get("xlit", ""), "d": definition(v)} for k, v in d.items()}
+        total += write_json(os.path.join(out_root, "strongs", prefix + ".json"), lex)
+    print("dictionaries written: %d Hebrew, %d Greek entries" % (len(heb), len(grk)), flush=True)
+    wtotal = 0
+    for b, name in enumerate(OSHB_FILES):
+        xml = get_bytes(MORPH_URL % name).decode("utf-8")
+        book, words = parse_morph(xml, heb)
+        if words == 0:
+            sys.exit("%s: no words found. The file layout may have changed." % name)
+        wtotal += write_json(os.path.join(out_root, "strongs-words", "%d.json" % b), book)
+        print("%2d %-6s words=%d" % (b, name, words), flush=True)
+    cat_path = os.path.join(out_root, "catalog.json")
+    cat = load_catalog(cat_path)
+    cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") not in ("strongs", "strongs-words", "demo")]
+    cat["packs"] += [
+        {"id": "strongs", "title": "Strong's Dictionary", "kind": "lex",
+         "desc": "Hebrew and Greek word meanings from Strong's Concordance (1894). Tap a word in Words to read its meaning.",
+         "license": "Strong's Concordance (1894), public domain. Dictionary files: Open Scriptures, CC BY-SA.",
+         "source": "openscriptures/strongs", "kb": int(total / 1024)},
+        {"id": "strongs-words", "title": "Word by word (Hebrew Old Testament)", "kind": "words",
+         "desc": "The original Hebrew of the Old Testament, word by word, with Strong's numbers. Tap a verse, then Words.",
+         "license": "Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0.",
+         "source": "openscriptures/morphhb", "kb": int(wtotal / 1024)},
+    ]
+    with open(cat_path, "w", encoding="utf-8") as f:
+        json.dump(cat, f, ensure_ascii=False, indent=1)
+    print("done: Strong's and Hebrew words written (%d KB)" % ((total + wtotal) // 1024), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pack", required=True, choices=sorted(PACKS) + ["openbible-xref"])
+    ap.add_argument("--pack", required=True, choices=sorted(PACKS) + ["openbible-xref", "strongs"])
     ap.add_argument("--out", default="study")
     ap.add_argument("--only-book", type=int, default=None, help="book number 0-65 (testing)")
     ap.add_argument("--only-chapter", type=int, default=None, help="chapter number, 1-based (testing)")
@@ -319,6 +425,9 @@ def main():
 
     if a.pack == "openbible-xref":
         build_xref(a.out)
+        return
+    if a.pack == "strongs":
+        build_strongs(a.out)
         return
     info = PACKS[a.pack]
     cid = info["commentary_id"]
