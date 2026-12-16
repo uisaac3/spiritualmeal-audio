@@ -35,6 +35,24 @@
    "license": "CC BY 4.0. Cross-references from OpenBible.info (openbible.info/labs/cross-references).",
    "source": "openbible.info",
    "kb": 99
+  },
+  {
+   "id": "strongs",
+   "title": "Strong's Dictionary",
+   "kind": "lex",
+   "desc": "Hebrew and Greek word meanings from Strong's Concordance (1894). Tap a word in Words to read its meaning.",
+   "license": "Strong's Concordance (1894), public domain. Dictionary files: Open Scriptures, CC BY-SA.",
+   "source": "openscriptures/strongs",
+   "kb": 1713
+  },
+  {
+   "id": "strongs-words",
+   "title": "Word by word (Hebrew Old Testament)",
+   "kind": "words",
+   "desc": "The original Hebrew of the Old Testament, word by word, with Strong's numbers. Tap a verse, then Words.",
+   "license": "Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0.",
+   "source": "openscriptures/morphhb",
+   "kb": 67094
   }
  ]
 }
