@@ -53,6 +53,33 @@
    "license": "Hebrew: Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0. Greek: MorphGNT (SBL Greek New Testament), CC BY-SA 3.0.",
    "source": "openscriptures/morphhb",
    "kb": 83191
+  },
+  {
+   "id": "bible-web",
+   "title": "World English Bible (WEB)",
+   "desc": "A modern, easy-to-read English Bible. Public domain. Change it in the Bible under WEB.",
+   "kind": "bible",
+   "license": "Public domain (World English Bible). Text via the Free Use Bible API.",
+   "source": "Free Use Bible API (bible.helloao.org)",
+   "kb": 3068
+  },
+  {
+   "id": "bible-bbe",
+   "title": "Bible in Basic English (BBE)",
+   "desc": "The whole Bible in about 1,000 common English words. Public domain.",
+   "kind": "bible",
+   "license": "Public domain (Bible in Basic English, 1949/1965). Text via the Free Use Bible API.",
+   "source": "Free Use Bible API (bible.helloao.org)",
+   "kb": 3911
+  },
+  {
+   "id": "bible-asv",
+   "title": "American Standard Version 1901 (ASV)",
+   "desc": "A formal English Bible from 1901, close to the King James wording. Public domain.",
+   "kind": "bible",
+   "license": "Public domain (American Standard Version, 1901). Text via the Free Use Bible API.",
+   "source": "Free Use Bible API (bible.helloao.org)",
+   "kb": 3646
   }
  ]
 }
