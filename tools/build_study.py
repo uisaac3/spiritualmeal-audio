@@ -13,7 +13,7 @@ Output (read by StudyStore.java):
     study/<pack>/<book 0-65>.json      {"<chapter>": {"0": intro, "<verse or a-b>": "note"}}
 Book numbers follow the app order: 0 = Genesis ... 65 = Revelation.
 """
-import argparse, json, os, re, sys, time, urllib.request, urllib.error
+import argparse, json, os, re, sys, time, unicodedata, urllib.request, urllib.error
 
 API = "https://bible.helloao.org/api/"
 # Standard 3-letter book codes used by the API, in app order (Genesis = 0 ... Revelation = 65)
@@ -333,6 +333,10 @@ def parse_dictionary(text):
     return out
 
 
+def translit(e):
+    return e.get("xlit") or e.get("translit") or ""
+
+
 def definition(v):
     s, k = v.get("strongs_def", "") or "", v.get("kjv_def", "") or ""
     return (s + (" KJV: " + k if k else "")).strip()
@@ -361,7 +365,43 @@ def parse_morph(xml, dictionary):
         num = strongs_from_lemma(attrs.group(1)) if attrs else ""
         e = dictionary.get(num, {})
         meaning = (e.get("kjv_def") or e.get("strongs_def") or "").strip()
-        book[ch][vs].append([orig, e.get("xlit", ""), meaning, num])
+        book[ch][vs].append([orig, translit(e), meaning, num])
+        words += 1
+    return book, words
+
+
+# New Testament: MorphGNT (SBL Greek NT, CC BY-SA). One word per line:
+# ref BBCCVV, parsing, text, word, normalized, lemma. Lemmas are matched to Strong's Greek numbers.
+GNT_URL = "https://raw.githubusercontent.com/morphgnt/sblgnt/master/%s-morphgnt.txt"
+GNT_FILES = ["61-Mt", "62-Mk", "63-Lk", "64-Jn", "65-Ac", "66-Ro", "67-1Co", "68-2Co", "69-Ga", "70-Eph", "71-Php", "72-Col", "73-1Th", "74-2Th", "75-1Ti", "76-2Ti", "77-Tit", "78-Phm", "79-Heb", "80-Jas", "81-1Pe", "82-2Pe", "83-1Jn", "84-2Jn", "85-3Jn", "86-Jud", "87-Re"]
+
+
+def gnt_key(s):
+    """Lower case, no accents, final sigma as sigma: so 'βίβλος' and 'Βίβλος' match."""
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return s.lower().replace("\u03c2", "\u03c3").strip()
+
+
+def greek_index(gdict):
+    idx = {}
+    for k in sorted(gdict, key=lambda k: int(k[1:])):
+        idx.setdefault(gnt_key(gdict[k].get("lemma", "")), k)
+    return idx
+
+
+def parse_greek(text, gdict, idx):
+    """One MorphGNT book -> {chapter: {verse: [[word, transliteration, meaning, G#], ...]}}, word count."""
+    book, words = {}, 0
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) < 7 or not f[0].isdigit():
+            continue
+        ch, vs = str(int(f[0][2:4])), str(int(f[0][4:6]))
+        key = idx.get(gnt_key(f[-1]), "")
+        e = gdict.get(key, {})
+        meaning = (e.get("kjv_def") or e.get("strongs_def") or "").strip()
+        book.setdefault(ch, {}).setdefault(vs, []).append([f[4], translit(e), meaning, key])
         words += 1
     return book, words
 
@@ -382,9 +422,10 @@ def build_strongs(out_root):
         sys.exit("Hebrew dictionary: only %d entries read. The file layout may have changed." % len(heb))
     if len(grk) < 5000:
         sys.exit("Greek dictionary: only %d entries read. The file layout may have changed." % len(grk))
+    gidx = greek_index(grk)
     total = 0
     for prefix, d in (("H", heb), ("G", grk)):
-        lex = {k: {"w": v.get("lemma", ""), "t": v.get("xlit", ""), "d": definition(v)} for k, v in d.items()}
+        lex = {k: {"w": v.get("lemma", ""), "t": translit(v), "d": definition(v)} for k, v in d.items()}
         total += write_json(os.path.join(out_root, "strongs", prefix + ".json"), lex)
     print("dictionaries written: %d Hebrew, %d Greek entries" % (len(heb), len(grk)), flush=True)
     wtotal = 0
@@ -395,6 +436,13 @@ def build_strongs(out_root):
             sys.exit("%s: no words found. The file layout may have changed." % name)
         wtotal += write_json(os.path.join(out_root, "strongs-words", "%d.json" % b), book)
         print("%2d %-6s words=%d" % (b, name, words), flush=True)
+    for i, name in enumerate(GNT_FILES):
+        text = get_bytes(GNT_URL % name).decode("utf-8")
+        book, words = parse_greek(text, grk, gidx)
+        if words == 0:
+            sys.exit("%s: no words found. The file layout may have changed." % name)
+        wtotal += write_json(os.path.join(out_root, "strongs-words", "%d.json" % (39 + i)), book)
+        print("%2d %-6s words=%d" % (39 + i, name, words), flush=True)
     cat_path = os.path.join(out_root, "catalog.json")
     cat = load_catalog(cat_path)
     cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") not in ("strongs", "strongs-words", "demo")]
@@ -403,9 +451,9 @@ def build_strongs(out_root):
          "desc": "Hebrew and Greek word meanings from Strong's Concordance (1894). Tap a word in Words to read its meaning.",
          "license": "Strong's Concordance (1894), public domain. Dictionary files: Open Scriptures, CC BY-SA.",
          "source": "openscriptures/strongs", "kb": int(total / 1024)},
-        {"id": "strongs-words", "title": "Word by word (Hebrew Old Testament)", "kind": "words",
-         "desc": "The original Hebrew of the Old Testament, word by word, with Strong's numbers. Tap a verse, then Words.",
-         "license": "Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0.",
+        {"id": "strongs-words", "title": "Word by word (Hebrew and Greek Bible)", "kind": "words",
+         "desc": "The original Hebrew (Old Testament) and Greek (New Testament), word by word, with Strong's numbers. Tap a verse, then Words.",
+         "license": "Hebrew: Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0. Greek: MorphGNT (SBL Greek New Testament), CC BY-SA 3.0.",
          "source": "openscriptures/morphhb", "kb": int(wtotal / 1024)},
     ]
     with open(cat_path, "w", encoding="utf-8") as f:
