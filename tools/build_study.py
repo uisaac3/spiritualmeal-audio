@@ -461,9 +461,66 @@ def build_strongs(out_root):
     print("done: Strong's and Hebrew words written (%d KB)" % ((total + wtotal) // 1024), flush=True)
 
 
+# ---------------------------------------------------------------- public-domain English Bibles (Free Use Bible API)
+BIBLE_PACKS = [
+    {"id": "bible-web", "api": "ENGWEBP", "title": "World English Bible (WEB)", "short": "WEB",
+     "desc": "A modern, easy-to-read English Bible. Public domain. Change it in the Bible under WEB.",
+     "license": "Public domain (World English Bible). Text via the Free Use Bible API."},
+    {"id": "bible-bbe", "api": "eng_bbe", "title": "Bible in Basic English (BBE)", "short": "BBE",
+     "desc": "The whole Bible in about 1,000 common English words. Public domain.",
+     "license": "Public domain (Bible in Basic English, 1949/1965). Text via the Free Use Bible API."},
+    {"id": "bible-asv", "api": "eng_asv", "title": "American Standard Version 1901 (ASV)", "short": "ASV",
+     "desc": "A formal English Bible from 1901, close to the King James wording. Public domain.",
+     "license": "Public domain (American Standard Version, 1901). Text via the Free Use Bible API."},
+]
+
+
+def bible_verses(api_id, b):
+    """One book as [chapter][verse] text, read from the chapter API (verse text only, no notes)."""
+    out = []
+    for c in range(1, CHAPTERS[b] + 1):
+        data = get_json("%s%s/%s/%d.json" % (API, api_id, CODES[b], c))
+        if data is None or data is FAILED:
+            sys.exit("%s %s %d: not available (%s). Try again later." % (api_id, CODES[b], c, "not published" if data is None else "network"))
+        verses = {}
+        for item in data["chapter"]["content"]:
+            if item.get("type") != "verse":
+                continue
+            parts = [x for x in item.get("content", []) if isinstance(x, str)]
+            verses[int(item["number"])] = " ".join(" ".join(parts).split())
+        n = max(verses) if verses else 0
+        if n == 0:
+            sys.exit("%s %s %d: no verses found. The file layout may have changed." % (api_id, CODES[b], c))
+        out.append([verses.get(v, "") for v in range(1, n + 1)])
+    return out
+
+
+def build_bibles(out_root):
+    cat_path = os.path.join(out_root, "catalog.json")
+    cat = load_catalog(cat_path)
+    cat["packs"] = [p for p in cat.get("packs", []) if p.get("id") not in [b["id"] for b in BIBLE_PACKS] + ["demo"]]
+    for bp in BIBLE_PACKS:
+        out_dir = os.path.join(out_root, bp["id"])
+        os.makedirs(out_dir, exist_ok=True)
+        total = 0
+        for b in range(66):
+            print("%s %s" % (bp["short"], BOOK_NAMES[b]), flush=True)
+            book = {"n": BOOK_NAMES[b], "c": bible_verses(bp["api"], b)}
+            blob = json.dumps(book, ensure_ascii=False, separators=(",", ":"))
+            with open(os.path.join(out_dir, "%d.json" % b), "w", encoding="utf-8") as f:
+                f.write(blob)
+            total += len(blob.encode("utf-8"))
+        cat["packs"].append({"id": bp["id"], "title": bp["title"], "desc": bp["desc"], "kind": "bible",
+                             "license": bp["license"], "source": "Free Use Bible API (bible.helloao.org)",
+                             "kb": int(total / 1024)})
+        print("done: %s (%d KB)" % (bp["short"], total // 1024), flush=True)
+    with open(cat_path, "w", encoding="utf-8") as f:
+        json.dump(cat, f, ensure_ascii=False, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pack", required=True, choices=sorted(PACKS) + ["openbible-xref", "strongs"])
+    ap.add_argument("--pack", required=True, choices=sorted(PACKS) + ["openbible-xref", "strongs", "bibles"])
     ap.add_argument("--out", default="study")
     ap.add_argument("--only-book", type=int, default=None, help="book number 0-65 (testing)")
     ap.add_argument("--only-chapter", type=int, default=None, help="chapter number, 1-based (testing)")
@@ -476,6 +533,9 @@ def main():
         return
     if a.pack == "strongs":
         build_strongs(a.out)
+        return
+    if a.pack == "bibles":
+        build_bibles(a.out)
         return
     info = PACKS[a.pack]
     cid = info["commentary_id"]
