@@ -43,16 +43,16 @@
    "desc": "Hebrew and Greek word meanings from Strong's Concordance (1894). Tap a word in Words to read its meaning.",
    "license": "Strong's Concordance (1894), public domain. Dictionary files: Open Scriptures, CC BY-SA.",
    "source": "openscriptures/strongs",
-   "kb": 1713
+   "kb": 1764
   },
   {
    "id": "strongs-words",
-   "title": "Word by word (Hebrew Old Testament)",
+   "title": "Word by word (Hebrew and Greek Bible)",
    "kind": "words",
-   "desc": "The original Hebrew of the Old Testament, word by word, with Strong's numbers. Tap a verse, then Words.",
-   "license": "Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0.",
+   "desc": "The original Hebrew (Old Testament) and Greek (New Testament), word by word, with Strong's numbers. Tap a verse, then Words.",
+   "license": "Hebrew: Open Scriptures Hebrew Bible (WLC with morphology), CC BY 4.0. Greek: MorphGNT (SBL Greek New Testament), CC BY-SA 3.0.",
    "source": "openscriptures/morphhb",
-   "kb": 67094
+   "kb": 83191
   }
  ]
 }
